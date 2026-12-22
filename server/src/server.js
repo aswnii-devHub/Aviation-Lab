@@ -65,7 +65,6 @@ app.use(
   }),
 );
 
-
 app.use(express.json({ limit: "10mb" }));
 
 const upload = multer({
@@ -99,12 +98,10 @@ app.post(
       const nonWhitespace = sourceText.replace(/\s/g, "").length;
       // If the extracted text is too short, return an error indicating that OCR is not included
       if (nonWhitespace < 500) {
-        return res
-          .status(422)
-          .json({
-            error:
-              "Very little text was extracted. This PDF may be scanned/image-only; OCR is not included.",
-          });
+        return res.status(422).json({
+          error:
+            "Very little text was extracted. This PDF may be scanned/image-only; OCR is not included.",
+        });
       }
       const chapters = detectChapters(sourceText);
       const documentId = require("crypto").randomUUID();
@@ -145,12 +142,10 @@ app.post("/api/documents/chapter-preview", (req, res, next) => {
     const session = documentSessions.get(documentId);
     // If the session has expired or the document ID is invalid, return an error indicating that the PDF analysis has expired
     if (!session)
-      return res
-        .status(410)
-        .json({
-          error:
-            "This PDF analysis expired or the server restarted. Analyze the PDF again.",
-        });
+      return res.status(410).json({
+        error:
+          "This PDF analysis expired or the server restarted. Analyze the PDF again.",
+      });
     const result = selectChapter(session.sourceText, chapter);
     res.json({
       chapter: result.chapter,
@@ -189,12 +184,10 @@ app.post("/api/questions/generate", async (req, res, next) => {
 
     // Validate that the source text is a string and has a minimum length of 500 characters
     if (typeof sourceText !== "string" || sourceText.trim().length < 500) {
-      return res
-        .status(400)
-        .json({
-          error:
-            "Preview a chapter first. The selected chapter text is missing or too short.",
-        });
+      return res.status(400).json({
+        error:
+          "Preview a chapter first. The selected chapter text is missing or too short.",
+      });
     }
 
     // Validate that the difficulty level is one of the allowed values: "easy", "medium", "hard", or "mixed"
@@ -385,14 +378,12 @@ app.post("/api/forms", (req, res) => {
   };
 
   writeJson(formsFile, forms);
-  res
-    .status(201)
-    .json({
-      id,
-      title: forms[id].title,
-      sharePath: `/form/${id}`,
-      questionCount: questions.length,
-    });
+  res.status(201).json({
+    id,
+    title: forms[id].title,
+    sharePath: `/form/${id}`,
+    questionCount: questions.length,
+  });
 });
 
 // Retrieve a specific form by ID, excluding correct answers and explanations for public access
@@ -416,41 +407,97 @@ app.get("/api/forms/:id", (req, res) => {
 app.post("/api/forms/:id/submit", (req, res) => {
   const form = forms[req.params.id];
   // If the form does not exist, return a 404 error response indicating that the form is not available
-  if (!form)
-    return res
-      .status(404)
-      .json({ error: "This form does not exist or is no longer available." });
-  const { answers = {}, name = "", email = "" } = req.body || {};
-  // Validate that the required fields (name, email, and answers) are provided based on the form settings; if not, return a 400 error response
-  if (form.settings.collectName && !String(name).trim())
-    return res.status(400).json({ error: "Please enter your name." });
-  // Validate that the required fields (name, email, and answers) are provided based on the form settings; if not, return a 400 error response
-  if (form.settings.collectEmail && !String(email).trim())
-    return res.status(400).json({ error: "Please enter your email." });
-  // Validate that all questions have been answered and that the answers are valid options; if not, return a 400 error response
-  if (form.questions.some((q) => !["A", "B", "C", "D"].includes(answers[q.id])))
-    return res
-      .status(400)
-      .json({ error: "Please answer every question before submitting." });
+  if (!form) {
+    return res.status(404).json({
+      error: "This form does not exist or is no longer available.",
+    });
+  }
 
-  const score = form.questions.reduce(
-    (sum, q) => sum + (answers[q.id] === q.correctAnswer ? 1 : 0),
-    0,
+  const { answers = {}, name = "", email = "" } = req.body || {};
+
+  const settings = form.settings || {};
+  const questions = form.questions || [];
+
+  // Validate respondent name.
+  if (settings.collectName && !String(name).trim()) {
+    return res.status(400).json({
+      error: "Please enter your name.",
+    });
+  }
+
+  // Validate respondent email.
+  if (settings.collectEmail) {
+    const normalizedEmail = String(email).trim();
+
+    if (!normalizedEmail) {
+      return res.status(400).json({
+        error: "Please enter your email.",
+      });
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({
+        error: "Please enter a valid email address.",
+      });
+    }
+  }
+
+  // Validate answers.
+  const validLetters = ["A", "B", "C", "D"];
+
+  for (const question of questions) {
+    const answer = answers[question.id];
+
+    if (answer === undefined || answer === "") {
+      if (settings.requireAllQuestions !== false) {
+        return res.status(400).json({
+          error: "Please answer every question before submitting.",
+        });
+      }
+
+      continue;
+    }
+
+    if (!validLetters.includes(answer)) {
+      return res.status(400).json({
+        error: "One or more submitted answers are invalid.",
+      });
+    }
+  }
+
+  // Calculate score using configured points.
+  const pointsPerQuestion = Math.max(
+    1,
+    Math.min(100, Number(settings.pointsPerQuestion) || 1),
   );
+
+  const correctAnswers = questions.filter(
+    (q) => answers[q.id] === q.correctAnswer,
+  ).length;
+
+  const score = correctAnswers * pointsPerQuestion;
+  const total = questions.length * pointsPerQuestion;
+
+  // Store submission.
+  form.submissions = form.submissions || [];
+
   form.submissions.push({
     id: crypto.randomUUID(),
-    name: String(name).slice(0, 200),
-    email: String(email).slice(0, 320),
+    name: String(name).trim().slice(0, 200),
+    email: String(email).trim().slice(0, 320),
     answers,
     score,
+    total,
     submittedAt: new Date().toISOString(),
   });
+
   writeJson(formsFile, forms);
+
   res.json({
     submitted: true,
-    score: form.settings.showScore ? score : null,
-    total: form.settings.showScore ? form.questions.length : null,
-    showScore: form.settings.showScore,
+    score: settings.showScore ? score : null,
+    total: settings.showScore ? total : null,
+    showScore: Boolean(settings.showScore),
   });
 });
 
@@ -474,14 +521,12 @@ app.use((err, _req, res, _next) => {
   // Handle Multer errors specifically, returning appropriate status codes and messages for file upload issues
   if (err instanceof multer.MulterError) {
     const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    return res
-      .status(status)
-      .json({
-        error:
-          status === 413
-            ? `PDF exceeds the ${maxUploadMb} MB upload limit.`
-            : err.message,
-      });
+    return res.status(status).json({
+      error:
+        status === 413
+          ? `PDF exceeds the ${maxUploadMb} MB upload limit.`
+          : err.message,
+    });
   }
 
   // If the error has a status property, use it to set the response status code and return the error message; otherwise, return a 500 Internal Server Error with a generic message

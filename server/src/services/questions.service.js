@@ -21,22 +21,57 @@ function parseJson(text) {
 }
 
 // Check if the error is a retryable Gemini error based on status codes and message patterns.
+// Retry only temporary server-side Gemini errors.
+// Do not retry 429 because it may indicate exhausted API quota.
 function isRetryableGeminiError(error) {
   const status = Number(
-    error?.status || error?.statusCode || error?.response?.status,
+    error?.status ||
+      error?.statusCode ||
+      error?.response?.status ||
+      error?.error?.code,
   );
+
   const message = String(error?.message || "");
 
   return (
-    status === 429 ||
-    status === 503 ||
-    status >= 500 ||
-    /\b(429|503)\b/.test(message) ||
-    /RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL/i.test(message)
+    [500, 502, 503, 504].includes(status) ||
+    /\b(500|502|503|504)\b/.test(message) ||
+    /UNAVAILABLE|INTERNAL/i.test(message)
   );
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Maximum 3 attempts: initial request + 2 retries.
+async function generateWithRetry(ai, model, prompt) {
+  const maxAttempts = 3;
+  let lastError;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await ai.models.generateContent({
+        model,
+        contents: prompt,
+      });
+    } catch (error) {
+      lastError = error;
+
+      if (attempt === maxAttempts || !isRetryableGeminiError(error)) {
+        throw error;
+      }
+
+      const delayMs = 2000 * 2 ** (attempt - 1);
+
+      console.warn(
+        `Gemini temporarily unavailable. Attempt ${attempt}/${maxAttempts}. Retrying in ${delayMs / 1000} seconds.`,
+      );
+
+      await sleep(delayMs);
+    }
+  }
+
+  throw lastError;
+}
 
 // Generate content using the Gemini API with retry logic for transient errors.
 async function generateWithRetry(ai, model, prompt) {
@@ -164,13 +199,17 @@ async function generateQuestions(
   try {
     response = await generateWithRetry(ai, model, prompt);
   } catch (cause) {
-    const error = new Error(
-      `Gemini request failed: ${
-        cause.message || "unknown error"
-      }. Check model access, API key, network, and quota.`,
+    const status = Number(
+      cause?.status || cause?.statusCode || cause?.response?.status,
     );
 
-    error.status = 502;
+    const error = new Error(
+      `Gemini request failed: ${cause.message || "Unknown Gemini error."}`,
+    );
+
+    error.status = status || 502;
+    error.cause = cause;
+
     throw error;
   }
 
