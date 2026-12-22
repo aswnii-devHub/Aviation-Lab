@@ -139,7 +139,9 @@ async function createGoogleForm({
 
   const validQuestions = questions.map((q, index) => {
     const options = Array.isArray(q.options) ? q.options.map(optionText) : [];
-    const correctIndex = ["A", "B", "C", "D"].indexOf(q.correctAnswer);
+    const correctIndex = ["A", "B", "C", "D"].indexOf(
+      String(q.correctAnswer || "").toUpperCase(),
+    );
     // Validate that each question has a valid text, four options, and a correct answer. If any of these are missing or invalid, throw an error with a descriptive message.
     if (!q.question || options.length !== 4 || correctIndex < 0) {
       throw new Error(
