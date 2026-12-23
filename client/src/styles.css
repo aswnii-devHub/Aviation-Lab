@@ -34,7 +34,7 @@ button {
 
 .topbar {
   height: 76px;
-  background: #101b2d;
+  background: #101b2ddb;
   color: #fff;
   display: flex;
   align-items: center;
@@ -46,10 +46,10 @@ button {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   color: #fff;
   text-decoration: none;
-  font: 800 16px Manrope, sans-serif;
+  font: 800 22px Manrope, sans-serif;
   letter-spacing: 1.3px
 }
 
@@ -65,6 +65,11 @@ button {
 
 .brand-light {
   color: #d9f36a
+}
+
+.brand-logo {
+  height: 40px;
+  width: auto
 }
 
 .brand small {
@@ -91,7 +96,9 @@ button {
   height: 7px;
   width: 7px;
   border-radius: 50%;
-  background: #bce64d
+  /* background: #bce64d */
+  /* background: #173c6d; */
+  background: #f1f3f9
 }
 
 .main {
@@ -118,11 +125,14 @@ button {
   font: 800 clamp(34px, 5vw, 54px)/1.12 Manrope, sans-serif;
   letter-spacing: -2px;
   margin: 16px 0;
-  color: #172238
+  color: #1d1e20db;
+  /* color: #172238 */
 }
 
 .hero h1 span {
-  color: #637c19
+  /* color: #637c19 */
+  /* color: #1765a5 */
+  color: #173c6d;
 }
 
 .hero>p {
@@ -149,7 +159,8 @@ button {
 }
 
 .hero-meta svg {
-  color: #77952b
+  /* color: #77952b */
+  color: #668fcc;
 }
 
 .workspace {
@@ -179,8 +190,10 @@ button {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: #edf3dc;
-  color: #617b20;
+  /* background: #edf3dc; */
+  background: #c6d3e6;
+  /* color: #617b20; */
+  color: #173c6d;
   font: 800 13px Manrope, sans-serif
 }
 
@@ -216,8 +229,9 @@ button {
 
 .dropzone:hover,
 .dropzone.has-file {
-  border-color: #90a83c;
-  background: #fbfdf5
+  /* border-color: #90a83c; */
+  background: #a9bfe469;
+  border-color: #96a9c5;
 }
 
 .dropzone input {
@@ -230,8 +244,10 @@ button {
   border-radius: 13px;
   display: grid;
   place-items: center;
-  background: #edf3dc;
-  color: #617b20
+  /* background: #edf3dc; */
+  background: #c6d3e6;
+  /* color: #617b20 */
+  color: #173c6d;
 }
 
 .dropzone strong {
@@ -264,7 +280,8 @@ button {
 }
 
 .button-primary {
-  background: #18263c;
+  background: #2f4a72f2;
+  /* background: #18263c; */
   color: #fff
 }
 
@@ -278,8 +295,10 @@ button {
 }
 
 .button-ai {
-  background: #e6f3ae;
-  color: #30400f;
+  /* background: #e6f3ae; */
+  background: #7b91ae85;
+  /* color: #30400f; */
+  color: #052c5f;
   margin-top: 9px
 }
 
@@ -355,8 +374,10 @@ button {
   display: flex;
   align-items: center;
   gap: 9px;
-  background: #f6f8f2;
-  color: #5d6e32;
+  /* background: #f6f8f2; */
+  background: #adc1dc8c;
+  /* color: #5d6e32; */
+  color: #104ea0;
   border-radius: 9px;
   padding: 12px;
   margin-top: 18px;
@@ -401,9 +422,11 @@ button {
 }
 
 .alert-success {
-  background: #f2f8e6;
-  border: 1px solid #dceab8;
-  color: #526c1a
+  background: #3f6a9552;
+  /* border: 1px solid #3d74bc8a; */
+  /* border: 1px solid #dceab8; */
+  color: #2f4a72f2;
+  /* color: #526c1a */
 }
 
 .result-panel {
@@ -432,7 +455,8 @@ button {
   padding: 7px 10px;
   font-size: 10px;
   font-weight: 700;
-  white-space: nowrap
+  white-space: nowrap;
+  margin: 6px;
 }
 
 /* 
@@ -1023,13 +1047,13 @@ footer {
   gap: 12px;
   margin-top: 16px;
   padding: 14px;
-  background: #f4f7ed;
+  background: #4b7ec17d;
   border: 1px solid #dce8c5;
   border-radius: 12px;
 }
 
 .upload-loading .spin {
-  color: #789b35;
+  color: #4a61acbc;
   flex-shrink: 0;
   animation: spin 1s linear infinite;
 }
@@ -1053,7 +1077,8 @@ footer {
 .generation-status {
   margin-top: 16px;
   padding: 16px;
-  background: #f4f7ed;
+  /* background: #f4f7ed; */
+  background: #4b7ec17d;
   border: 1px solid #dce8c5;
   border-radius: 12px;
 }
@@ -1066,7 +1091,7 @@ footer {
 
 .generation-status-heading .spin {
   flex-shrink: 0;
-  color: #789b35;
+  color: #4a61acbc;
 }
 
 .generation-status-heading div {
@@ -1097,7 +1122,8 @@ footer {
 .generation-progress-bar {
   width: 35%;
   height: 100%;
-  background: #789b35;
+  /* background: #789b35; */
+  background: #3d6394;
   border-radius: 10px;
   animation: generation-loading 1.5s ease-in-out infinite;
 }
@@ -1312,4 +1338,44 @@ footer {
 
 .option {
   width: 100%;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.app-loader {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #f4f7fb;
+  z-index: 99999;
+}
+
+.loader-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.loader-content img {
+  display: block;
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+}
+
+.loader-content p {
+  margin: 16px 0 0;
+  color: #64748b;
+  font-weight: 500;
 }
