@@ -3,7 +3,11 @@ const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const { extractPdfPages } = require("./services/pdf.service");
-const { detectChapters, selectChapter } = require("./services/chapter.service");
+const {
+  detectChapters,
+  selectChapter,
+  selectChapters,
+} = require("./services/chapter.service");
 const { generateQuestions } = require("./services/questions.service");
 const {
   getAuthorizationUrl,
@@ -136,37 +140,110 @@ app.post(
 );
 
 // Preview a specific chapter from the analyzed PDF document
-app.post("/api/documents/chapter-preview", (req, res, next) => {
+
+app.post("/api/documents/chapter-preview", async (req, res) => {
   try {
-    const { documentId, chapter } = req.body || {};
+    const {
+      documentId,
+      sourceMode = "single",
+      chapters = [],
+      chapter,
+    } = req.body || {};
+
     const session = documentSessions.get(documentId);
-    // If the session has expired or the document ID is invalid, return an error indicating that the PDF analysis has expired
-    if (!session)
+
+    if (!session) {
       return res.status(410).json({
-        error:
-          "This PDF analysis expired or the server restarted. Analyze the PDF again.",
+        error: "Document session expired. Please upload the PDF again.",
       });
-    const result = selectChapter(session.sourceText, chapter);
+    }
+
+    let result;
+
+    if (sourceMode === "single") {
+      if (!chapter) {
+        return res.status(400).json({
+          error: "Please select a chapter.",
+        });
+      }
+
+      result = selectChapter(session.sourceText, Number(chapter));
+
+      result = {
+        ...result,
+        chapters: [
+          {
+            number: result.chapter,
+            title: result.title,
+            startPage: result.startPage,
+            endPage: result.endPage,
+          },
+        ],
+      };
+    } else if (sourceMode === "multiple" || sourceMode === "all") {
+      const detectedChapters = detectChapters(session.sourceText);
+
+      const requestedChapters =
+        sourceMode === "all"
+          ? detectedChapters.map((item) => item.number)
+          : chapters;
+
+      if (!requestedChapters.length) {
+        return res.status(400).json({
+          error: "Please select at least one chapter.",
+        });
+      }
+
+      const allowedNumbers = new Set(
+        detectedChapters.map((item) => Number(item.number)),
+      );
+
+      const validSelection = requestedChapters.every((item) =>
+        allowedNumbers.has(
+          Number(typeof item === "object" ? item.number : item),
+        ),
+      );
+
+      if (!validSelection) {
+        return res.status(400).json({
+          error: "One or more selected chapters are invalid.",
+        });
+      }
+
+      result = selectChapters(session.sourceText, requestedChapters);
+    } else {
+      return res.status(400).json({
+        error: "Invalid question source mode.",
+      });
+    }
+
     res.json({
       chapter: result.chapter,
-      heading: result.heading,
       title: result.title,
       startPage: result.startPage,
       endPage: result.endPage,
+      chapters: result.chapters,
       extractedCharacters: result.text.length,
       preview: result.text.slice(0, 2200),
       sourceText: result.text,
     });
   } catch (error) {
-    next(error);
+    console.error("Chapter preview error:", error);
+
+    res.status(422).json({
+      error: error.message || "Unable to prepare chapter preview.",
+    });
   }
 });
 
 // Generate questions based on the selected chapter text and user preferences
+
 app.post("/api/questions/generate", async (req, res, next) => {
   try {
     const {
       sourceText,
+      sourceMode = "single",
+      chapters = [],
       chapter,
       title,
       startPage,
@@ -175,48 +252,113 @@ app.post("/api/questions/generate", async (req, res, next) => {
       difficulty = "mixed",
       questionType = "mixed",
     } = req.body || {};
-    // Validate the input parameters for question generation, including count, source text length, difficulty, and question type
-    if (!Number.isInteger(count) || count < 1 || count > 30) {
-      return res
-        .status(400)
-        .json({ error: "Question count must be an integer between 1 and 30." });
-    }
 
-    // Validate that the source text is a string and has a minimum length of 500 characters
-    if (typeof sourceText !== "string" || sourceText.trim().length < 500) {
+    // Validate question count.
+    if (!Number.isInteger(count) || count < 1 || count > 30) {
       return res.status(400).json({
-        error:
-          "Preview a chapter first. The selected chapter text is missing or too short.",
+        error: "Question count must be an integer between 1 and 30.",
       });
     }
 
-    // Validate that the difficulty level is one of the allowed values: "easy", "medium", "hard", or "mixed"
-    if (!["easy", "medium", "hard", "mixed"].includes(difficulty)) {
-      return res.status(400).json({ error: "Choose a valid difficulty." });
+    // Validate source text.
+    if (typeof sourceText !== "string" || sourceText.trim().length < 500) {
+      return res.status(400).json({
+        error:
+          "Preview the selected content first. Source text is missing or too short.",
+      });
     }
 
-    // Validate that the question type is one of the allowed values: "theory", "numerical", or "mixed"
-    if (!["theory", "numerical", "mixed"].includes(questionType)) {
-      return res
-        .status(400)
-        .json({ error: "Choose theory, numerical, or mixed question type." });
+    // Validate source mode.
+    if (!["single", "multiple", "all"].includes(sourceMode)) {
+      return res.status(400).json({
+        error: "Choose a valid question source.",
+      });
     }
+
+    // Validate difficulty.
+    if (!["easy", "medium", "hard", "mixed"].includes(difficulty)) {
+      return res.status(400).json({
+        error: "Choose a valid difficulty.",
+      });
+    }
+
+    // Validate question type selected by the user.
+    if (!["theory", "numerical", "mixed"].includes(questionType)) {
+      return res.status(400).json({
+        error: "Choose theory, numerical, or mixed question type.",
+      });
+    }
+
+    // Prepare chapter metadata.
+    let sourceChapters = chapters;
+
+    if (sourceMode === "single" && !sourceChapters.length) {
+      sourceChapters = [
+        {
+          number: Number(chapter),
+          title: String(title || `Chapter ${chapter}`),
+          startPage,
+          endPage,
+        },
+      ];
+    }
+
+    if (!Array.isArray(sourceChapters) || !sourceChapters.length) {
+      return res.status(400).json({
+        error:
+          "Chapter information is missing. Please preview the selected content again.",
+      });
+    }
+
+    const validChapters = sourceChapters.every(
+      (item) =>
+        Number.isInteger(Number(item.number)) &&
+        Number(item.number) > 0 &&
+        typeof item.title === "string" &&
+        item.title.trim().length > 0,
+    );
+
+    if (!validChapters) {
+      return res.status(400).json({
+        error: "Invalid chapter information.",
+      });
+    }
+
+    // Prepare source information.
+    const sourceTitle =
+      sourceMode === "single"
+        ? sourceChapters[0].title
+        : sourceMode === "all"
+          ? "Entire book"
+          : `${sourceChapters.length} selected chapters`;
 
     const sourceKey = crypto
       .createHash("sha256")
-      .update(`${String(title || "").toLowerCase()}|${sourceText}`)
+      .update(`${sourceTitle.toLowerCase()}|${sourceText}`)
       .digest("hex");
+
     const priorQuestions = questionHistory[sourceKey] || [];
+
+    // Generate questions using the selected chapters and user preferences.
     const questions = await generateQuestions(
       {
-        chapter: Number(chapter),
-        title: String(title || `Chapter ${chapter}`),
+        chapter:
+          sourceChapters.length === 1 ? Number(sourceChapters[0].number) : null,
+        title: sourceTitle,
         startPage,
         endPage,
+        chapters: sourceChapters,
         text: sourceText,
       },
-      { count, difficulty, questionType, priorQuestions },
+      {
+        count,
+        difficulty,
+        questionType,
+        priorQuestions,
+      },
     );
+
+    // Remove questions that already exist in the question history.
     const priorSet = new Set(
       priorQuestions.map((q) =>
         String(q.question || "")
@@ -224,20 +366,30 @@ app.post("/api/questions/generate", async (req, res, next) => {
           .toLowerCase(),
       ),
     );
+
     const fresh = questions.filter(
       (q) => !priorSet.has(String(q.question).trim().toLowerCase()),
     );
 
+    // Update question history.
     questionHistory[sourceKey] = [
       ...priorQuestions,
-      ...fresh.map((q) => ({ question: q.question, concept: q.concept || "" })),
+      ...fresh.map((q) => ({
+        question: q.question,
+        concept: q.concept || "",
+      })),
     ].slice(-500);
+
     writeJson(historyFile, questionHistory);
+
     res.json({
-      chapter: Number(chapter),
-      title,
+      sourceMode,
+      chapter:
+        sourceChapters.length === 1 ? Number(sourceChapters[0].number) : null,
+      title: sourceTitle,
       startPage,
       endPage,
+      chapters: sourceChapters,
       questions: fresh,
     });
   } catch (error) {
