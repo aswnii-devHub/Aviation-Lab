@@ -257,7 +257,6 @@ function findChapterStarts(pages) {
   return deduped;
 }
 
-
 function isExcludedChapter(title) {
   const normalized = normalizeText(title);
 
@@ -448,9 +447,58 @@ function selectChapter(sourceText, requested) {
   };
 }
 
+function selectChapters(sourceText, requestedChapters) {
+  if (!Array.isArray(requestedChapters) || !requestedChapters.length) {
+    throw new Error("Please select at least one chapter.");
+  }
+
+  const chapterNumbers = [
+    ...new Set(
+      requestedChapters.map((item) =>
+        Number(typeof item === "object" ? item.number : item),
+      ),
+    ),
+  ];
+
+  if (
+    chapterNumbers.some((number) => !Number.isInteger(number) || number <= 0)
+  ) {
+    throw new Error("Invalid chapter selection.");
+  }
+
+  const selected = chapterNumbers
+    .map((number) => selectChapter(sourceText, number))
+    .sort((a, b) => a.startPage - b.startPage);
+
+  const chapters = selected.map((item) => ({
+    number: item.chapter,
+    title: item.title,
+    startPage: item.startPage,
+    endPage: item.endPage,
+  }));
+
+  const text = selected
+    .map(
+      (item) =>
+        `\n\n===== CHAPTER ${item.chapter}: ${item.title} =====\n\n${item.text}`,
+    )
+    .join("\n\n");
+
+  return {
+    chapter: selected.length === 1 ? selected[0].chapter : null,
+    title:
+      selected.length === 1 ? selected[0].title : `${selected.length} chapters`,
+    startPage: Math.min(...selected.map((item) => item.startPage)),
+    endPage: Math.max(...selected.map((item) => item.endPage)),
+    chapters,
+    text,
+  };
+}
+
 module.exports = {
   splitIntoPages,
   findChapterStarts,
   detectChapters,
+  selectChapters,
   selectChapter,
 };

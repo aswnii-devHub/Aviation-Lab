@@ -43,37 +43,10 @@ function isRetryableGeminiError(error) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Maximum 3 attempts: initial request + 2 retries.
-async function generateWithRetry(ai, model, prompt) {
-  const maxAttempts = 3;
-  let lastError;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await ai.models.generateContent({
-        model,
-        contents: prompt,
-      });
-    } catch (error) {
-      lastError = error;
-
-      if (attempt === maxAttempts || !isRetryableGeminiError(error)) {
-        throw error;
-      }
-
-      const delayMs = 2000 * 2 ** (attempt - 1);
-
-      console.warn(
-        `Gemini temporarily unavailable. Attempt ${attempt}/${maxAttempts}. Retrying in ${delayMs / 1000} seconds.`,
-      );
-
-      await sleep(delayMs);
-    }
-  }
-
-  throw lastError;
-}
-
 // Generate content using the Gemini API with retry logic for transient errors.
+
+// Generate multiple-choice questions based on the provided chapter text, count, difficulty, and question type. Returns an array of generated questions.
+// Maximum 4 attempts: initial request + 3 retries.
 async function generateWithRetry(ai, model, prompt) {
   const maxAttempts = 4;
   let lastError;
@@ -103,8 +76,6 @@ async function generateWithRetry(ai, model, prompt) {
 
   throw lastError;
 }
-
-// Generate multiple-choice questions based on the provided chapter text, count, difficulty, and question type. Returns an array of generated questions.
 async function generateQuestions(
   chapter,
   { count, difficulty, questionType = "mixed", priorQuestions = [] },
@@ -127,6 +98,36 @@ async function generateQuestions(
   );
 
   const text = String(chapter.text || "").slice(0, maxChars);
+
+  const sourceChapters =
+    Array.isArray(chapter.chapters) && chapter.chapters.length
+      ? chapter.chapters
+      : [
+          {
+            number: chapter.chapter,
+            title: chapter.title,
+            startPage: chapter.startPage,
+            endPage: chapter.endPage,
+          },
+        ];
+
+  const chapterMetadata = sourceChapters.map((item) => ({
+    number: Number(item.number),
+    title: String(item.title || `Chapter ${item.number}`),
+    startPage: item.startPage,
+    endPage: item.endPage,
+  }));
+
+  const allowedChapterNumbers = new Set(
+    chapterMetadata.map((item) => item.number),
+  );
+
+  const chapterInstructions = chapterMetadata
+    .map(
+      (item) =>
+        `Chapter ${item.number}: ${item.title})`,
+    )
+    .join("\n");
 
   // Mixed mode targets 60% numerical and 40% theory.
   const numericalCount = Math.round(count * 0.6);
@@ -169,7 +170,7 @@ async function generateQuestions(
         "questions": [
           {
             "question": "Question text",
-            "type": "numerical",
+            "type": "theory || "numerical",
             "options": [
               "A. First option",
               "B. Second option",
@@ -178,7 +179,9 @@ async function generateQuestions(
             ],
             "correctAnswer": "A",
             "explanation": "Explanation supported by the excerpt",
-            "concept": "Concept being tested"
+            "concept": "Concept being tested",
+            "sourceChapterNumber": 1,
+            "sourceChapterTitle": "Chapter title"
           }
         ]
       }
@@ -187,7 +190,14 @@ async function generateQuestions(
     For mixed mode, verify the required numerical and theory counts
     before returning the JSON.
 
-    Chapter: ${chapter.title}
+    // Chapter: ${chapter.title}
+    SOURCE CHAPTERS:
+${chapterInstructions}
+
+CHAPTER ATTRIBUTION RULE:
+For every question, identify the chapter that directly supports its answer.
+Return its exact number in sourceChapterNumber and exact title in sourceChapterTitle.
+Use only chapters listed above. Never invent chapter details.
 
     Previously generated questions to avoid: ${excluded || "None yet."}
 
@@ -235,6 +245,17 @@ async function generateQuestions(
         }. Please retry.`,
       );
     }
+    const sourceChapterNumber = Number(q.sourceChapterNumber);
+
+    if (!allowedChapterNumbers.has(sourceChapterNumber)) {
+      throw new Error(
+        `Invalid source chapter for question ${i + 1}. Please retry.`,
+      );
+    }
+
+    const sourceChapter = chapterMetadata.find(
+      (item) => item.number === sourceChapterNumber,
+    );
 
     return {
       id: i + 1,
@@ -244,6 +265,8 @@ async function generateQuestions(
       correctAnswer: q.correctAnswer,
       explanation: String(q.explanation || ""),
       concept: String(q.concept || ""),
+      sourceChapterNumber,
+      sourceChapterTitle: sourceChapter.title,
     };
   });
 

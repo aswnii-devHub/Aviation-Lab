@@ -1,7 +1,6 @@
 import { CheckCircle2, FileText, BookOpen } from "lucide-react";
 
 function ChapterPreview({ preview }) {
-  
   if (!preview) return null;
 
   return (
@@ -12,10 +11,10 @@ function ChapterPreview({ preview }) {
           <h2>
             Chapter {preview.chapter}: {preview.title}
           </h2>
-          <p>
+          {/* <p>
             PDF pages {preview.startPage}–{preview.endPage} ·{" "}
             {Number(preview.extractedCharacters).toLocaleString()} characters
-          </p>
+          </p> */}
         </div>
 
         <span className="verified">
