@@ -20,6 +20,8 @@ export default function App() {
   const [file, setFile] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [chapterNumber, setChapterNumber] = useState("");
+  const [sourceMode, setSourceMode] = useState("all");
+  const [selectedChapterNumbers, setSelectedChapterNumbers] = useState([]);
   const [preview, setPreview] = useState(null);
   const [generatedSource, setGeneratedSource] = useState(null);
   const [count, setCount] = useState("10");
@@ -50,6 +52,22 @@ export default function App() {
     () => analysis?.chapters?.find((c) => String(c.number) === chapterNumber),
     [analysis, chapterNumber],
   );
+
+  const selectedChapters = useMemo(() => {
+    if (!analysis?.chapters?.length) return [];
+
+    if (sourceMode === "single") {
+      return selectedChapter ? [selectedChapter] : [];
+    }
+
+    if (sourceMode === "multiple") {
+      return analysis.chapters.filter((chapter) =>
+        selectedChapterNumbers.includes(String(chapter.number)),
+      );
+    }
+
+    return analysis.chapters;
+  }, [analysis, sourceMode, selectedChapter, selectedChapterNumbers]);
   const score = questions.reduce(
     (sum, q, index) => sum + (answers[index] === q.correctAnswer ? 1 : 0),
     0,
@@ -142,6 +160,36 @@ export default function App() {
     setNotice("");
   }
 
+  const handleSourceModeChange = (mode) => {
+    setSourceMode(mode);
+    setSelectedChapterNumbers([]);
+    setPreview(null);
+    setGeneratedSource(null);
+    setQuestions([]);
+    setAnswers({});
+    setSubmitted(false);
+    setCreatedForm(null);
+    setError("");
+    setNotice("");
+  };
+
+  const handleSelectedChaptersChange = (chapterNumber, checked) => {
+    setSelectedChapterNumbers((current) =>
+      checked
+        ? [...current, String(chapterNumber)]
+        : current.filter((number) => number !== String(chapterNumber)),
+    );
+
+    setPreview(null);
+    setGeneratedSource(null);
+    setQuestions([]);
+    setAnswers({});
+    setSubmitted(false);
+    setCreatedForm(null);
+    setError("");
+    setNotice("");
+  };
+
   function onFileChange(nextFile) {
     const selectedFile = nextFile || null;
     setFile(selectedFile);
@@ -155,6 +203,8 @@ export default function App() {
     setNotice("");
     setChapterNumber("");
     setCreatedForm(null);
+    setSourceMode("all");
+    setSelectedChapterNumbers([]);
     if (selectedFile) analyzePdf(selectedFile);
   }
 
@@ -191,77 +241,97 @@ export default function App() {
     }
   }
 
-  async function loadChapterText() {
-    if (!analysis || !selectedChapter)
-      throw new Error("Analyze the PDF and select a detected chapter first.");
-    // return apiRequest(`${API}/api/documents/chapter-preview`, {
-    //   method: "POST",
-    //   headers: { "Content-Type": "application/json" },
-    //   body: JSON.stringify({
-    //     documentId: analysis.documentId,
-    //     chapter: Number(selectedChapter.number),
-    //     title: selectedChapter.title,
-    //   }),
-    // });
-    return apiRequest(`${API}/api/documents/chapter-preview`, {
+  const loadChapterText = async () => {
+    if (!analysis?.documentId) {
+      throw new Error("Please upload and analyze a PDF first.");
+    }
+
+    if (sourceMode === "single" && !selectedChapter) {
+      throw new Error("Please select a chapter.");
+    }
+
+    if (sourceMode === "multiple" && selectedChapters.length === 0) {
+      throw new Error("Please select at least one chapter.");
+    }
+
+    if (sourceMode === "all" && !analysis?.chapters?.length) {
+      throw new Error("No chapters were detected in this PDF.");
+    }
+
+    const response = await apiFetch("/api/documents/chapter-preview", {
       method: "POST",
-      timeoutMs: 180000,
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         documentId: analysis.documentId,
-        chapter: Number(selectedChapter.number),
-        title: selectedChapter.title,
+        sourceMode,
+        chapter:
+          sourceMode === "single" ? Number(selectedChapter.number) : undefined,
+        chapters:
+          sourceMode === "multiple"
+            ? selectedChapters.map((chapter) => chapter.number)
+            : [],
       }),
+      timeoutMs: 180000,
     });
-  }
 
-  async function previewChapter() {
-    if (!analysis || !selectedChapter) {
-      setError("Analyze the PDF and select a detected chapter first.");
-      return;
-    }
-    setBusy("preview");
-    setError("");
-    setNotice("");
-    setPreview(null);
+    return response;
+  };
+
+  const previewChapter = async () => {
     try {
-      const data = await loadChapterText();
-      setPreview(data);
-      setNotice(
-        "Chapter preview is ready. You can now review the extracted text.",
-      );
-    } catch (e) {
-      setError(e.message);
+      setError("");
+      setNotice("");
+      setPreview(null);
+      setBusy("preview");
+
+      const result = await loadChapterText();
+
+      setPreview(result);
+      setNotice("Content preview is ready.");
+    } catch (error) {
+      setError(error.message || "Unable to preview the selected content.");
     } finally {
       setBusy("");
     }
-  }
+  };
 
-  async function generate() {
-    if (!analysis || !selectedChapter) {
-      setError("Upload and analyze a PDF, then select a chapter.");
-      return;
-    }
-    setBusy("generate");
-    setError("");
-    setNotice("");
-    setQuestions([]);
-    setAnswers({});
-    setSubmitted(false);
-    setCreatedForm(null);
+  const generate = async () => {
     try {
-      // Preview is optional: load the selected chapter text automatically if it was not previewed.
-      const chapterData =
-        preview && String(preview.chapter) === String(selectedChapter.number)
-          ? preview
-          : await loadChapterText();
-      const data = await apiRequest(`${API}/api/questions/generate`, {
+      setError("");
+      setNotice("");
+
+      if (!analysis) {
+        throw new Error("Please upload and analyze a PDF first.");
+      }
+
+      if (
+        (sourceMode === "single" && !selectedChapter) ||
+        (sourceMode === "multiple" && selectedChapters.length === 0) ||
+        (sourceMode === "all" && !analysis.chapters?.length)
+      ) {
+        throw new Error("Please select valid source content.");
+      }
+
+      setBusy("generate");
+
+      // Reuse the existing preview if available.
+      // Otherwise, prepare the selected content first.
+      const chapterData = preview || (await loadChapterText());
+
+      if (!chapterData?.sourceText) {
+        throw new Error("Unable to read the selected source content.");
+      }
+
+      if (!preview) {
+        setPreview(chapterData);
+      }
+
+      const response = await apiFetch("/api/questions/generate", {
         method: "POST",
-        timeoutMs: 180000,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sourceText: chapterData.sourceText,
-          chapter: chapterData.chapter,
+          sourceMode,
+          chapters: chapterData.chapters,
+          chapter: sourceMode === "single" ? chapterData.chapter : undefined,
           title: chapterData.title,
           startPage: chapterData.startPage,
           endPage: chapterData.endPage,
@@ -269,22 +339,33 @@ export default function App() {
           difficulty,
           questionType,
         }),
+        timeoutMs: 180000,
       });
-      setQuestions(data.questions || []);
+
+      setQuestions(response.questions || []);
+
       setGeneratedSource({
-        chapter: chapterData.chapter,
-        title: chapterData.title,
-        startPage: chapterData.startPage,
-        endPage: chapterData.endPage,
+        sourceMode: response.sourceMode,
+        chapter: response.chapter,
+        title: response.title,
+        startPage: response.startPage,
+        endPage: response.endPage,
+        chapters: response.chapters || [],
       });
-      setFormTitle(`${chapterData.title} — Practice Form`);
-      setNotice(`Generated ${data.questions?.length || 0} questions.`);
-    } catch (e) {
-      setError(e.message);
+
+      setAnswers({});
+      setSubmitted(false);
+      setCreatedForm(null);
+
+      setNotice(
+        `${response.questions?.length || 0} questions generated successfully.`,
+      );
+    } catch (error) {
+      setError(error.message || "Unable to generate questions.");
     } finally {
       setBusy("");
     }
-  }
+  };
 
   async function connectGoogle() {
     setError("");
@@ -471,6 +552,11 @@ export default function App() {
               />
               <TestSettings
                 analysis={analysis}
+                sourceMode={sourceMode}
+                onSourceModeChange={handleSourceModeChange}
+                selectedChapterNumbers={selectedChapterNumbers}
+                selectedChapters={selectedChapters}
+                onSelectedChaptersChange={handleSelectedChaptersChange}
                 chapterNumber={chapterNumber}
                 onChapterChange={handleChapterChange}
                 count={count}
